@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Commit Analyzer - MiMo V2.5 Powered</title>
+<style>
+:root { --primary: #6366f1; --bg: #0f0f23; --surface: #1a1a2e; --text: #e2e8f0; --accent: #22d3ee; --success: #10b981; --warning: #f59e0b; --danger: #ef4444; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'JetBrains Mono', 'Fira Code', monospace; background: var(--bg); color: var(--text); min-height: 100vh; }
+.header { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%); padding: 2rem; border-bottom: 1px solid rgba(99,102,241,0.3); }
+.header h1 { font-size: 1.8rem; background: linear-gradient(90deg, var(--accent), var(--primary)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.header p { color: #94a3b8; margin-top: 0.5rem; font-size: 0.9rem; }
+.badge { display: inline-block; background: rgba(99,102,241,0.2); border: 1px solid var(--primary); border-radius: 4px; padding: 2px 8px; font-size: 0.75rem; color: var(--accent); margin-left: 8px; }
+.container { display: grid; grid-template-columns: 280px 1fr 320px; height: calc(100vh - 120px); }
+.sidebar { background: var(--surface); border-right: 1px solid #2d2d44; padding: 1rem; overflow-y: auto; }
+.sidebar h3 { color: var(--accent); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 0.8rem; }
+.file-tree { list-style: none; }
+.file-tree li { padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; display: flex; align-items: center; gap: 8px; }
+.file-tree li:hover { background: rgba(99,102,241,0.1); }
+.file-tree li.active { background: rgba(99,102,241,0.2); border-left: 2px solid var(--primary); }
+.file-tree .added { color: var(--success); }
+.file-tree .modified { color: var(--warning); }
+.file-tree .deleted { color: var(--danger); }
+.main { padding: 1.5rem; overflow-y: auto; }
+.commit-info { background: var(--surface); border-radius: 8px; padding: 1.2rem; margin-bottom: 1.5rem; border: 1px solid #2d2d44; }
+.commit-hash { color: var(--accent); font-size: 0.85rem; }
+.commit-msg { font-size: 1.1rem; margin: 0.5rem 0; }
+.commit-meta { color: #64748b; font-size: 0.8rem; }
+.diff-block { background: #0d1117; border-radius: 8px; margin-bottom: 1rem; border: 1px solid #2d2d44; overflow: hidden; }
+.diff-header { background: #161b22; padding: 8px 12px; font-size: 0.8rem; color: #8b949e; border-bottom: 1px solid #2d2d44; }
+.diff-line { padding: 2px 12px; font-size: 0.8rem; font-family: monospace; white-space: pre; }
+.diff-line.add { background: rgba(16,185,129,0.1); color: #6ee7b7; }
+.diff-line.del { background: rgba(239,68,68,0.1); color: #fca5a5; }
+.diff-line.ctx { color: #6b7280; }
+.analysis-panel { background: var(--surface); border-left: 1px solid #2d2d44; padding: 1rem; overflow-y: auto; }
+.analysis-panel h3 { color: var(--accent); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 1rem; }
+.agent-card { background: rgba(15,15,35,0.5); border: 1px solid #2d2d44; border-radius: 8px; padding: 1rem; margin-bottom: 0.8rem; }
+.agent-card h4 { font-size: 0.85rem; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 6px; }
+.agent-card .status { width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+.agent-card p { font-size: 0.78rem; color: #94a3b8; line-height: 1.5; }
+.risk-meter { margin-top: 1rem; }
+.risk-bar { height: 6px; background: #1f2937; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.risk-fill { height: 100%; border-radius: 3px; transition: width 1s ease; }
+.risk-med { background: var(--warning); width: 55%; }
+.tag { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 0.7rem; margin: 2px; }
+.tag-refactor { background: rgba(99,102,241,0.2); color: #a5b4fc; }
+.tag-feature { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+.tag-breaking { background: rgba(239,68,68,0.2); color: #fca5a5; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 1rem; }
+.stat { background: rgba(15,15,35,0.5); border: 1px solid #2d2d44; border-radius: 6px; padding: 8px; text-align: center; }
+.stat-value { font-size: 1.2rem; font-weight: bold; color: var(--accent); }
+.stat-label { font-size: 0.7rem; color: #64748b; }
+.mimo-badge { background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 4px 10px; border-radius: 12px; font-size: 0.7rem; color: white; display: inline-flex; align-items: center; gap: 4px; }
+</style>
+</head>
+<body>
+<div class="header">
+<h1>AI Commit Analyzer <span class="badge">v2.1</span></h1>
+<p>Multi-Agent Git Commit Analysis powered by <span class="mimo-badge">&#9889; MiMo V2.5 Pro</span></p>
+</div>
+<div class="container">
+<div class="sidebar">
+<h3>Changed Files (7)</h3>
+<ul class="file-tree">
+<li class="active"><span class="modified">M</span> src/api/routes.ts</li>
+<li><span class="added">A</span> src/agents/diff-agent.ts</li>
+<li><span class="added">A</span> src/agents/impact-agent.ts</li>
+<li><span class="modified">M</span> src/core/analyzer.ts</li>
+<li><span class="modified">M</span> package.json</li>
+<li><span class="deleted">D</span> src/legacy/parser.ts</li>
+<li><span class="modified">M</span> README.md</li>
+</ul>
+<div class="stats">
+<div class="stat"><div class="stat-value">+342</div><div class="stat-label">additions</div></div>
+<div class="stat"><div class="stat-value">-89</div><div class="stat-label">deletions</div></div>
+<div class="stat"><div class="stat-value">1.5k</div><div class="stat-label">tokens used</div></div>
+<div class="stat"><div class="stat-value">4.2s</div><div class="stat-label">analysis time</div></div>
+</div>
+</div>
+<div class="main">
+<div class="commit-info">
+<div class="commit-hash">abc1234 &rarr; main</div>
+<div class="commit-msg">feat: implement multi-agent commit analysis pipeline</div>
+<div class="commit-meta">Author: dev@team.com &middot; 2 minutes ago &middot; 7 files changed</div>
+<div style="margin-top:8px"><span class="tag tag-feature">new-feature</span><span class="tag tag-refactor">refactor</span><span class="tag tag-breaking">breaking-change</span></div>
+</div>
+<div class="diff-block">
+<div class="diff-header">src/api/routes.ts (+45, -12)</div>
+<div class="diff-line ctx"> import { Router } from 'express';</div>
+<div class="diff-line del">-import { legacyParse } from '../legacy/parser';</div>
+<div class="diff-line add">+import { DiffAgent } from '../agents/diff-agent';</div>
+<div class="diff-line add">+import { ImpactAgent } from '../agents/impact-agent';</div>
+<div class="diff-line add">+import { MiMoOrchestrator } from '../core/analyzer';</div>
+<div class="diff-line ctx"> </div>
+<div class="diff-line ctx"> const router = Router();</div>
+<div class="diff-line ctx"> </div>
+<div class="diff-line del">-router.post('/analyze', async (req, res) =&gt; {</div>
+<div class="diff-line del">-  const result = await legacyParse(req.body.diff);</div>
+<div class="diff-line add">+router.post('/analyze', async (req, res) =&gt; {</div>
+<div class="diff-line add">+  const diffAgent = new DiffAgent();</div>
+<div class="diff-line add">+  const impactAgent = new ImpactAgent();</div>
+<div class="diff-line add">+  const orchestrator = new MiMoOrchestrator('v2.5-pro');</div>
+<div class="diff-line add">+</div>
+<div class="diff-line add">+  const diffResult = await diffAgent.analyze(req.body.diff);</div>
+<div class="diff-line add">+  const impactResult = await impactAgent.assess(diffResult);</div>
+<div class="diff-line add">+  const summary = await orchestrator.synthesize([diffResult, impactResult]);</div>
+<div class="diff-line add">+</div>
+<div class="diff-line add">+  res.json({ analysis: summary, tokens: orchestrator.tokensUsed });</div>
+</div>
+<div class="diff-block">
+<div class="diff-header">src/agents/diff-agent.ts (+128, -0) [NEW]</div>
+<div class="diff-line add">+export class DiffAgent {</div>
+<div class="diff-line add">+  private model = 'mimo-v2.5-pro';</div>
+<div class="diff-line add">+  </div>
+<div class="diff-line add">+  async analyze(diff: string): Promise&lt;DiffAnalysis&gt; {</div>
+<div class="diff-line add">+    const hunks = this.parseHunks(diff);</div>
+<div class="diff-line add">+    const patterns = await this.classifyPatterns(hunks);</div>
+<div class="diff-line add">+    return { hunks, patterns, complexity: this.calcComplexity(patterns) };</div>
+<div class="diff-line add">+  }</div>
+<div class="diff-line add">+}</div>
+</div>
+</div>
+<div class="analysis-panel">
+<h3>Agent Analysis</h3>
+<div class="agent-card">
+<h4><span class="status"></span> Diff Agent</h4>
+<p>Detected patterns: API route refactoring, legacy code removal, new agent architecture. Complexity: Medium-High (cyclomatic +12).</p>
+</div>
+<div class="agent-card">
+<h4><span class="status"></span> Impact Agent</h4>
+<p>&#9888;&#65039; Breaking change: removed /legacy/parser import. 3 downstream consumers affected. API contract change in POST /analyze response shape.</p>
+</div>
+<div class="agent-card">
+<h4><span class="status"></span> MiMo V2.5 Orchestrator</h4>
+<p>Risk assessment: MEDIUM. Recommend: update API docs, notify consumers of response schema change, add backward-compat wrapper for 2 sprint deprecation period.</p>
+</div>
+<div class="risk-meter">
+<h4 style="font-size:0.8rem;color:#94a3b8;">Overall Risk</h4>
+<div class="risk-bar"><div class="risk-fill risk-med"></div></div>
+<p style="font-size:0.7rem;color:#64748b;margin-top:4px;">Medium - breaking changes detected but contained</p>
+</div>
+</div>
+</div>
+<script>
+document.querySelectorAll('.file-tree li').forEach(li => {
+    li.addEventListener('click', () => {
+        document.querySelectorAll('.file-tree li').forEach(l => l.classList.remove('active'));
+        li.classList.add('active');
+    });
+});
+</script>
+</body>
+</html>
